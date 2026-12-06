@@ -11,7 +11,7 @@
       "name": "Apache 2.0",
       "url": "https://opensource.org/license/apache-2.0"
     },
-    "version": "0.11.2"
+    "version": "0.11.3"
   },
   "servers": [
     {
@@ -3051,7 +3051,7 @@
           "artifacts"
         ],
         "summary": "Upsert an artifact by ref and allocate a file-backed version in one call.",
-        "description": "If the artifact doesn't exist, it is created using the supplied metadata.\nIf it already exists, the execution link is updated (if provided).\nThen a new file-backed version is allocated and the `file_path` is returned.\n\nThe caller writes the file to `$ATTUNE_ARTIFACTS_DIR/{file_path}` on the\nshared volume — no HTTP upload needed.",
+        "description": "If the artifact doesn't exist, it is created using the supplied metadata.\nIf it already exists, the execution link is updated (if provided).\nThen a new file-backed version is allocated and the `file_path` is returned.\n\nWrite the file to `$ATTUNE_ARTIFACTS_DIR/{file_path}`. For sensor files,\nordinary reads return 409 until the Sensor Manager publishes the file\nduring drain or recovery. In shared-volume mode, the owning sensor can\npublish the file sooner with `POST /api/v1/internal/artifacts/complete/{file_path}`.\nIdentity callers use the multipart upload endpoint.",
         "operationId": "allocate_file_version_by_ref",
         "parameters": [
           {
@@ -3222,7 +3222,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (non-file-backed artifact type)"
+            "description": "Artifact cannot use shared-file allocation"
           }
         },
         "security": [
@@ -4031,7 +4031,7 @@
             "description": "Artifact not found or no versions"
           },
           "409": {
-            "description": "Authorized log is finalizing (LOG_FINALIZING) or incomplete (LOG_INCOMPLETE)",
+            "description": "Ordinary file is unpublished, or an authorized log is finalizing (LOG_FINALIZING) or incomplete (LOG_INCOMPLETE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4238,7 +4238,7 @@
           "artifacts"
         ],
         "summary": "Stream the latest file-backed artifact version as Server-Sent Events.",
-        "description": "The endpoint:\n1. Streams committed immutable log segments when the version has an\n   object-segment log stream.\n2. Otherwise, waits for the allocated file and tails appended bytes.\n3. When no new bytes have appeared for several consecutive checks **and** the\n   linked execution (if any) has reached a terminal status, it sends a `done`\n   event and the stream ends.\n4. If the client disconnects the stream is cleaned up automatically.\n\n**Event types** (SSE `event:` field):\n- `content`  – full file content up to the current offset (sent once)\n- `append`   – incremental bytes appended since the last event\n- `waiting`  – file does not exist yet; sent periodically while waiting\n- `done`     – no more data expected; stream will close\n- `error`    – something went wrong; `data` contains a human-readable message",
+        "description": "The endpoint:\n1. Streams committed immutable log segments when the version has an\n   object-segment log stream.\n2. For published objects, emits a UTF-8 text preview as `content` and\n   `append` chunks, then `done` at EOF. Recorded credentials can preview\n   published files with a `text/` content type prefix or `application/json`.\n   Use the download endpoint for other recorded files or for exact bytes.\n3. For eligible shared files, waits for the file and tails appended bytes.\n4. Attached shared logs end with `done` after sealing and draining their final\n   bytes. Other shared-file tails end after several idle checks once the linked\n   execution finishes, or after an idle grace period when there is no execution.\n5. If the client disconnects the stream is cleaned up automatically.\n\n**Event types** (SSE `event:` field):\n- `content`  – initial text chunk\n- `append`   – subsequent text chunk\n- `waiting`  – an eligible shared file is being opened or was truncated.\n               Replace the preview buffer on the next `content` event.\n- `done`     – no more data expected; stream will close\n- `error`    – something went wrong; `data` contains a human-readable message",
         "operationId": "stream_artifact",
         "parameters": [
           {
@@ -4278,6 +4278,9 @@
           },
           "404": {
             "description": "Artifact not found or not file-backed"
+          },
+          "409": {
+            "description": "Artifact file has not been published"
           }
         },
         "security": [
@@ -4545,7 +4548,7 @@
           "artifacts"
         ],
         "summary": "Create a new file-backed version (no file content in request).",
-        "description": "This endpoint allocates a version number and computes a `file_path` on the\nshared artifact volume. The caller (execution process) is expected to write\nthe file content directly to `$ATTUNE_ARTIFACTS_DIR/{file_path}` after\nreceiving the response. The worker finalizes `size_bytes` after execution.\n\nOnly applicable to file-type artifacts (FileBinary, FileDatatable, FileText, Log).",
+        "description": "This endpoint allocates a version number and computes a `file_path` on the\nshared artifact volume. The caller (execution process) is expected to write\nthe file content directly to `$ATTUNE_ARTIFACTS_DIR/{file_path}` after\nreceiving the response. The worker finalizes `size_bytes` after execution.\n\nOnly applicable to file-type artifacts (FileBinary, FileDatatable, FileText, Log).\nIdentity callers use the multipart upload endpoint instead.",
         "operationId": "create_version_file",
         "parameters": [
           {
@@ -4717,7 +4720,7 @@
             }
           },
           "400": {
-            "description": "Artifact type is not file-based"
+            "description": "Artifact cannot use shared-file allocation"
           },
           "404": {
             "description": "Artifact not found"
@@ -5426,7 +5429,7 @@
             "description": "Artifact, version, or content not found"
           },
           "409": {
-            "description": "Authorized log is finalizing (LOG_FINALIZING) or incomplete (LOG_INCOMPLETE)",
+            "description": "Ordinary file is unpublished, or an authorized log is finalizing (LOG_FINALIZING) or incomplete (LOG_INCOMPLETE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7797,6 +7800,89 @@
         ]
       }
     },
+    "/api/v1/dashboards/action-schema/{action_ref}": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "operationId": "get_dashboard_launcher_schema",
+        "parameters": [
+          {
+            "name": "action_ref",
+            "in": "path",
+            "description": "Action reference",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Action parameter contract for dashboard launchers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Standard API response wrapper",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "contract",
+                        "defaults",
+                        "secret_inputs"
+                      ],
+                      "properties": {
+                        "contract": {
+                          "$ref": "#/components/schemas/Value",
+                          "description": "Resolved action input contract used to render typed controls."
+                        },
+                        "defaults": {
+                          "type": "object",
+                          "description": "Effective action defaults.",
+                          "additionalProperties": {
+                            "$ref": "#/components/schemas/Value"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          }
+                        },
+                        "secret_inputs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Inputs that may contain secret material at any depth."
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Optional message"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action not available"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/api/v1/dashboards/preview": {
       "post": {
         "tags": [
@@ -8019,6 +8105,317 @@
           },
           "404": {
             "description": "Dashboard not found"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/dashboards/{ref}/cards/{card_id}/execute": {
+      "post": {
+        "tags": [
+          "dashboards"
+        ],
+        "operationId": "execute_dashboard_launcher",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "description": "Dashboard reference",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "card_id",
+            "in": "path",
+            "description": "Launcher card ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardLaunchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Execution created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Standard API response wrapper",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Response DTO for execution information",
+                      "required": [
+                        "id",
+                        "action_ref",
+                        "config",
+                        "status",
+                        "result",
+                        "created",
+                        "updated"
+                      ],
+                      "properties": {
+                        "action": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int64",
+                          "description": "Action ID (optional, may be null for ad-hoc executions)",
+                          "example": 1
+                        },
+                        "action_ref": {
+                          "type": "string",
+                          "description": "Action reference",
+                          "example": "slack.post_message"
+                        },
+                        "artifact_retention_limit": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int32",
+                          "description": "Retention limit override for non-log artifacts created by this execution.",
+                          "example": 10
+                        },
+                        "artifact_retention_policy": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "$ref": "#/components/schemas/RetentionPolicyType",
+                              "description": "Retention policy override for non-log artifacts created by this execution."
+                            }
+                          ]
+                        },
+                        "config": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Execution configuration/parameters"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "Creation timestamp",
+                          "example": "2024-01-13T10:30:00Z"
+                        },
+                        "enforcement": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int64",
+                          "description": "Enforcement ID (rule enforcement that triggered this)",
+                          "example": 1
+                        },
+                        "executor": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int64",
+                          "description": "Identity ID that initiated this execution",
+                          "example": 1
+                        },
+                        "id": {
+                          "type": "integer",
+                          "format": "int64",
+                          "description": "Execution ID",
+                          "example": 1
+                        },
+                        "log_delivery": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Per-stream delivery availability; terminal execution status does not imply Ready logs.",
+                          "additionalProperties": {
+                            "$ref": "#/components/schemas/LogAvailability"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          }
+                        },
+                        "original_execution": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int64",
+                          "description": "ID of the original execution if this execution is a retry.",
+                          "example": 1
+                        },
+                        "parent": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int64",
+                          "description": "Parent execution ID (for nested/child executions)",
+                          "example": 1
+                        },
+                        "permission_set_refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Permission set refs embedded in the execution-scoped API token.",
+                          "example": [
+                            "core.agent_reader"
+                          ]
+                        },
+                        "result": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Execution result/output"
+                        },
+                        "revealed_output_channels": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Explicitly requested original channel values, separate from public projections."
+                        },
+                        "schema_binding": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "$ref": "#/components/schemas/Value",
+                              "description": "Immutable admitted input/output contracts, excluding executable task metadata."
+                            }
+                          ]
+                        },
+                        "started_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time",
+                          "description": "When the execution actually started running (worker picked it up).\nNull if the execution hasn't started running yet.",
+                          "example": "2024-01-13T10:31:00Z"
+                        },
+                        "status": {
+                          "$ref": "#/components/schemas/ExecutionStatus",
+                          "description": "Execution status"
+                        },
+                        "timeout_seconds": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int32",
+                          "description": "Resolved execution timeout in seconds, snapshotted at creation time.",
+                          "example": 600
+                        },
+                        "trace_tag": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "System-wide trace tag for correlating related automatic activity.",
+                          "example": "core.timer.1234"
+                        },
+                        "updated": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "Last update timestamp",
+                          "example": "2024-01-13T10:35:00Z"
+                        },
+                        "worker": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int64",
+                          "description": "Worker ID currently assigned to this execution",
+                          "example": 1
+                        },
+                        "worker_affinity": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Worker affinity override stored on the execution, if any."
+                        },
+                        "worker_selector": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Worker selector override stored on the execution, if any."
+                        },
+                        "worker_tolerations": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {
+                            "type": "object"
+                          },
+                          "description": "Worker tolerations override stored on the execution, if any."
+                        },
+                        "workflow_task": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "Workflow task metadata (only populated for workflow task executions)"
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Optional message"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid execution parameters or launcher override"
+          },
+          "403": {
+            "description": "Caller cannot access the dashboard or execute the action"
+          },
+          "404": {
+            "description": "Dashboard or launcher not found"
+          },
+          "409": {
+            "description": "The dashboard has changed"
+          },
+          "422": {
+            "description": "Launcher inputs no longer match the action contract"
           }
         },
         "security": [
@@ -9321,7 +9718,10 @@
                           ]
                         },
                         "config": {
-                          "type": "object",
+                          "type": [
+                            "object",
+                            "null"
+                          ],
                           "description": "Execution configuration/parameters"
                         },
                         "created": {
@@ -9396,7 +9796,10 @@
                           ]
                         },
                         "result": {
-                          "type": "object",
+                          "type": [
+                            "object",
+                            "null"
+                          ],
                           "description": "Execution result/output"
                         },
                         "revealed_output_channels": {
@@ -9598,7 +10001,10 @@
                           ]
                         },
                         "config": {
-                          "type": "object",
+                          "type": [
+                            "object",
+                            "null"
+                          ],
                           "description": "Execution configuration/parameters"
                         },
                         "created": {
@@ -9673,7 +10079,10 @@
                           ]
                         },
                         "result": {
-                          "type": "object",
+                          "type": [
+                            "object",
+                            "null"
+                          ],
                           "description": "Execution result/output"
                         },
                         "revealed_output_channels": {
@@ -12604,8 +13013,14 @@
           "401": {
             "description": "Unauthorized"
           },
+          "403": {
+            "description": "File access denied, including a protected Pending file without a published body proof"
+          },
           "404": {
             "description": "File not found"
+          },
+          "409": {
+            "description": "Ordinary file is awaiting publication"
           },
           "416": {
             "description": "Requested range is not satisfiable"
@@ -12649,11 +13064,17 @@
           "201": {
             "description": "File uploaded"
           },
+          "202": {
+            "description": "File staged and awaiting publication"
+          },
           "400": {
             "description": "Invalid file path"
           },
           "401": {
             "description": "Unauthorized"
+          },
+          "409": {
+            "description": "File conflicts with its reservation or proxy settlement expired"
           },
           "413": {
             "description": "Payload too large"
@@ -12729,8 +13150,14 @@
           "401": {
             "description": "Unauthorized"
           },
+          "403": {
+            "description": "File access denied, including a protected Pending file without a published body proof"
+          },
           "404": {
             "description": "File not found"
+          },
+          "409": {
+            "description": "Ordinary file is awaiting publication"
           }
         },
         "security": [
@@ -16491,7 +16918,7 @@
             "description": "Pack not found"
           },
           "409": {
-            "description": "Workflow with same ref already exists"
+            "description": "Workflow reference exists or a referenced pack is being modified"
           },
           "500": {
             "description": "Failed to write workflow file"
@@ -20012,6 +20439,51 @@
         ]
       }
     },
+    "/api/v1/queues/{ref}/step": {
+      "post": {
+        "tags": [
+          "queues"
+        ],
+        "operationId": "step_queue",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "description": "Queue reference identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "One dispatch requested for the disabled queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient queue update permissions"
+          },
+          "404": {
+            "description": "Queue not found"
+          },
+          "409": {
+            "description": "Queue is enabled, unavailable, has no ready items, or already has a pending step"
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/api/v1/retention-config": {
       "get": {
         "tags": [
@@ -20231,11 +20703,37 @@
               ]
             },
             "example": true
+          },
+          {
+            "name": "X-Attune-Accept-Partial-Sensor-Rules",
+            "in": "header",
+            "description": "Accept a sensor page with explicit unavailable rule IDs",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "List of rules",
+            "headers": {
+              "X-Attune-Sensor-Rule-Delivery-Exhausted": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Comma-separated rule IDs omitted because the sensor generation reached its delivery cap"
+              },
+              "X-Attune-Sensor-Rule-Delivery-Unavailable": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Comma-separated rule IDs whose configuration was unavailable"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -20243,6 +20741,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Rule delivery is incomplete and the sensor did not accept a partial page"
           },
           "500": {
             "description": "Internal server error"
@@ -22096,11 +22597,37 @@
               "minimum": 1
             },
             "example": 50
+          },
+          {
+            "name": "X-Attune-Accept-Partial-Sensor-Rules",
+            "in": "header",
+            "description": "Accept a sensor page with explicit unavailable rule IDs",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "List of rules using this trigger",
+            "headers": {
+              "X-Attune-Sensor-Rule-Delivery-Exhausted": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Comma-separated rule IDs omitted because the sensor generation reached its delivery cap"
+              },
+              "X-Attune-Sensor-Rule-Delivery-Unavailable": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Comma-separated rule IDs whose configuration was unavailable"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -22111,6 +22638,9 @@
           },
           "404": {
             "description": "Trigger not found"
+          },
+          "409": {
+            "description": "Rule delivery is incomplete and the sensor did not accept a partial page"
           },
           "500": {
             "description": "Internal server error"
@@ -22867,7 +23397,7 @@
             "description": "Pack not found"
           },
           "409": {
-            "description": "Workflow with same ref already exists"
+            "description": "Workflow reference exists or a referenced pack is being modified"
           }
         },
         "security": [
@@ -23203,6 +23733,9 @@
           },
           "404": {
             "description": "Workflow not found"
+          },
+          "409": {
+            "description": "Workflow changed during the request or a referenced pack is being modified"
           }
         },
         "security": [
@@ -23416,6 +23949,9 @@
           },
           "404": {
             "description": "Workflow not found"
+          },
+          "409": {
+            "description": "Workflow changed during the request or a referenced pack is being modified"
           },
           "500": {
             "description": "Failed to write workflow file"
@@ -27250,7 +27786,10 @@
                 ]
               },
               "config": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "description": "Execution configuration/parameters"
               },
               "created": {
@@ -27325,7 +27864,10 @@
                 ]
               },
               "result": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "description": "Execution result/output"
               },
               "revealed_output_channels": {
@@ -30704,6 +31246,9 @@
               "is_adhoc",
               "label",
               "enabled",
+              "manual_dispatch_pending",
+              "manual_dispatch_waiting_for_rollout",
+              "manual_dispatch_waiting_for_executor",
               "accepting_new_items",
               "dispatch_action_ref",
               "default_priority",
@@ -30784,6 +31329,18 @@
               "label": {
                 "type": "string",
                 "example": "Core Inbox"
+              },
+              "manual_dispatch_pending": {
+                "type": "boolean",
+                "description": "Whether a manual step is waiting to create a dispatch."
+              },
+              "manual_dispatch_waiting_for_executor": {
+                "type": "boolean",
+                "description": "Whether a pending step is waiting for an executor that supports manual dispatch."
+              },
+              "manual_dispatch_waiting_for_rollout": {
+                "type": "boolean",
+                "description": "Whether a pending pack-managed step is waiting for coordinated runtime readiness."
               },
               "pack": {
                 "oneOf": [
@@ -36024,6 +36581,67 @@
           "cache_rawfallback"
         ]
       },
+      "DashboardLaunchRequest": {
+        "type": "object",
+        "required": [
+          "dashboard_id",
+          "expected_revision"
+        ],
+        "properties": {
+          "dashboard_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "ID of the dashboard shown to the caller."
+          },
+          "expected_revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Revision shown to the caller. Stale cards must be reloaded before launch."
+          },
+          "parameters": {
+            "type": "object",
+            "description": "Values supplied for primary and advanced inputs. The server supplies saved values.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Value"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DashboardLauncherSchemaResponse": {
+        "type": "object",
+        "required": [
+          "contract",
+          "defaults",
+          "secret_inputs"
+        ],
+        "properties": {
+          "contract": {
+            "$ref": "#/components/schemas/Value",
+            "description": "Resolved action input contract used to render typed controls."
+          },
+          "defaults": {
+            "type": "object",
+            "description": "Effective action defaults.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Value"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "secret_inputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Inputs that may contain secret material at any depth."
+          }
+        }
+      },
       "DashboardListItemResponse": {
         "type": "object",
         "required": [
@@ -37335,7 +37953,10 @@
             ]
           },
           "config": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "Execution configuration/parameters"
           },
           "created": {
@@ -37410,7 +38031,10 @@
             ]
           },
           "result": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "Execution result/output"
           },
           "revealed_output_channels": {
@@ -49871,6 +50495,9 @@
           "is_adhoc",
           "label",
           "enabled",
+          "manual_dispatch_pending",
+          "manual_dispatch_waiting_for_rollout",
+          "manual_dispatch_waiting_for_executor",
           "accepting_new_items",
           "dispatch_action_ref",
           "default_priority",
@@ -49951,6 +50578,18 @@
           "label": {
             "type": "string",
             "example": "Core Inbox"
+          },
+          "manual_dispatch_pending": {
+            "type": "boolean",
+            "description": "Whether a manual step is waiting to create a dispatch."
+          },
+          "manual_dispatch_waiting_for_executor": {
+            "type": "boolean",
+            "description": "Whether a pending step is waiting for an executor that supports manual dispatch."
+          },
+          "manual_dispatch_waiting_for_rollout": {
+            "type": "boolean",
+            "description": "Whether a pending pack-managed step is waiting for coordinated runtime readiness."
           },
           "pack": {
             "oneOf": [
