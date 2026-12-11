@@ -11,7 +11,7 @@
       "name": "Apache 2.0",
       "url": "https://opensource.org/license/apache-2.0"
     },
-    "version": "0.11.4"
+    "version": "0.11.6"
   },
   "servers": [
     {
@@ -3204,7 +3204,7 @@
                         },
                         "version": {
                           "type": "integer",
-                          "format": "int32",
+                          "format": "int64",
                           "description": "Version number (1-based)"
                         }
                       }
@@ -3391,7 +3391,7 @@
                         },
                         "version": {
                           "type": "integer",
-                          "format": "int32",
+                          "format": "int64",
                           "description": "Version number (1-based)"
                         }
                       }
@@ -4514,7 +4514,7 @@
                         },
                         "version": {
                           "type": "integer",
-                          "format": "int32",
+                          "format": "int64",
                           "description": "Version number (1-based)"
                         }
                       }
@@ -4702,7 +4702,7 @@
                         },
                         "version": {
                           "type": "integer",
-                          "format": "int32",
+                          "format": "int64",
                           "description": "Version number (1-based)"
                         }
                       }
@@ -4896,7 +4896,7 @@
                         },
                         "version": {
                           "type": "integer",
-                          "format": "int32",
+                          "format": "int64",
                           "description": "Version number (1-based)"
                         }
                       }
@@ -5084,7 +5084,7 @@
                         },
                         "version": {
                           "type": "integer",
-                          "format": "int32",
+                          "format": "int64",
                           "description": "Version number (1-based)"
                         }
                       }
@@ -5157,7 +5157,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "format": "int32"
+              "format": "int64"
             }
           }
         ],
@@ -5291,7 +5291,7 @@
                         },
                         "version": {
                           "type": "integer",
-                          "format": "int32",
+                          "format": "int64",
                           "description": "Version number (1-based)"
                         }
                       }
@@ -5342,7 +5342,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "format": "int32"
+              "format": "int64"
             }
           }
         ],
@@ -5408,7 +5408,7 @@
             "required": true,
             "schema": {
               "type": "integer",
-              "format": "int32"
+              "format": "int64"
             }
           }
         ],
@@ -11073,6 +11073,9 @@
           },
           "409": {
             "description": "Identity already exists"
+          },
+          "429": {
+            "description": "Password processing is busy"
           }
         },
         "security": [
@@ -11348,6 +11351,9 @@
           },
           "404": {
             "description": "Identity not found"
+          },
+          "429": {
+            "description": "Password processing is busy"
           }
         },
         "security": [
@@ -22758,6 +22764,9 @@
           },
           "500": {
             "description": "Internal server error"
+          },
+          "503": {
+            "description": "Database temporarily unavailable or quota admission busy"
           }
         }
       }
@@ -24054,6 +24063,9 @@
           },
           "404": {
             "description": "Identity not found"
+          },
+          "429": {
+            "description": "Password processing is busy"
           }
         },
         "security": [
@@ -24387,20 +24399,27 @@
           },
           "401": {
             "description": "Invalid credentials"
+          },
+          "429": {
+            "description": "Password processing is busy"
           }
         }
       }
     },
     "/auth/logout": {
-      "get": {
+      "post": {
         "tags": [
           "auth"
         ],
         "summary": "Logout the current browser session and optionally redirect through the provider logout flow.",
+        "description": "Submit a same-origin browser POST. The browser supplies Sec-Fetch-Site.",
         "operationId": "logout",
         "responses": {
-          "307": {
-            "description": "Redirect after clearing the browser session"
+          "303": {
+            "description": "Navigate with GET after clearing the browser session"
+          },
+          "403": {
+            "description": "Same-origin browser request required"
           }
         }
       }
@@ -25125,6 +25144,9 @@
           },
           "409": {
             "description": "User already exists"
+          },
+          "429": {
+            "description": "Password processing is busy"
           }
         }
       }
@@ -32017,7 +32039,7 @@
                 },
                 "version": {
                   "type": "integer",
-                  "format": "int32",
+                  "format": "int64",
                   "description": "Version number"
                 }
               }
@@ -32339,7 +32361,7 @@
           },
           "version": {
             "type": "integer",
-            "format": "int32",
+            "format": "int64",
             "description": "Version number"
           }
         }
