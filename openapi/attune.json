@@ -11,7 +11,7 @@
       "name": "Apache 2.0",
       "url": "https://opensource.org/license/apache-2.0"
     },
-    "version": "0.11.6"
+    "version": "0.11.7"
   },
   "servers": [
     {
@@ -375,6 +375,14 @@
                           ],
                           "description": "Semver version constraint for the runtime (e.g., \">=3.12\", \">=3.12,<4.0\", \"~18.0\")",
                           "example": ">=3.12"
+                        },
+                        "stdout_log_inline_max_bytes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int32",
+                          "description": "Per-action stdout threshold in raw bytes. Null inherits the deployment default."
                         },
                         "timeout_seconds": {
                           "type": [
@@ -932,6 +940,14 @@
                           "description": "Semver version constraint for the runtime (e.g., \">=3.12\", \">=3.12,<4.0\", \"~18.0\")",
                           "example": ">=3.12"
                         },
+                        "stdout_log_inline_max_bytes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int32",
+                          "description": "Per-action stdout threshold in raw bytes. Null inherits the deployment default."
+                        },
                         "timeout_seconds": {
                           "type": [
                             "integer",
@@ -1269,6 +1285,14 @@
                           ],
                           "description": "Semver version constraint for the runtime (e.g., \">=3.12\", \">=3.12,<4.0\", \"~18.0\")",
                           "example": ">=3.12"
+                        },
+                        "stdout_log_inline_max_bytes": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "format": "int32",
+                          "description": "Per-action stdout threshold in raw bytes. Null inherits the deployment default."
                         },
                         "timeout_seconds": {
                           "type": [
@@ -25805,6 +25829,14 @@
             "description": "Semver version constraint for the runtime (e.g., \">=3.12\", \">=3.12,<4.0\", \"~18.0\")",
             "example": ">=3.12"
           },
+          "stdout_log_inline_max_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Per-action stdout threshold in raw bytes. Null inherits the deployment default."
+          },
           "timeout_seconds": {
             "type": [
               "integer",
@@ -26092,6 +26124,14 @@
             ],
             "description": "Semver version constraint for the runtime",
             "example": ">=3.12"
+          },
+          "stdout_log_inline_max_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Per-action stdout threshold in raw bytes. Null inherits the deployment default."
           },
           "timeout_seconds": {
             "type": [
@@ -26614,6 +26654,14 @@
                 ],
                 "description": "Semver version constraint for the runtime (e.g., \">=3.12\", \">=3.12,<4.0\", \"~18.0\")",
                 "example": ">=3.12"
+              },
+              "stdout_log_inline_max_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Per-action stdout threshold in raw bytes. Null inherits the deployment default."
               },
               "timeout_seconds": {
                 "type": [
@@ -34661,6 +34709,17 @@
             "description": "Optional semver version constraint for the runtime (e.g., \">=3.12\", \">=3.12,<4.0\", \"~18.0\")",
             "example": ">=3.12"
           },
+          "stdout_log_inline_max_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Largest stdout stream to keep in the execution result. Omission inherits the deployment default.",
+            "example": 4096,
+            "maximum": 1048576,
+            "minimum": 0
+          },
           "timeout_seconds": {
             "type": [
               "integer",
@@ -40089,6 +40148,7 @@
         "type": "string",
         "enum": [
           "empty",
+          "inline",
           "finalizing",
           "ready",
           "incomplete",
@@ -42092,6 +42152,14 @@
                   ],
                   "description": "Semver version constraint for the runtime",
                   "example": ">=3.12"
+                },
+                "stdout_log_inline_max_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "Per-action stdout threshold in raw bytes. Null inherits the deployment default."
                 },
                 "timeout_seconds": {
                   "type": [
@@ -48743,6 +48811,16 @@
                 "description": "Optional semver version constraint patch for the runtime."
               }
             ]
+          },
+          "stdout_log_inline_max_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Omission preserves the override, null restores the deployment default, and zero streams from the first byte.",
+            "maximum": 1048576,
+            "minimum": 0
           },
           "timeout_seconds": {
             "oneOf": [
